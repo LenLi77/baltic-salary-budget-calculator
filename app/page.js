@@ -18,8 +18,7 @@ const EMPLOYER_RATES = {
   LV: {
     name: 'Latvia',
     flag: '🇱🇻',
-    // Employer social security contributions: 23.59%
-    // Note: From 2026, may be reduced to 22% with employee paying more
+    // Employer social security contributions: 23.59% (unchanged in 2026)
     socialTax: 0.2359,
     unemployment: 0,
     total: 0.2359,
@@ -28,16 +27,24 @@ const EMPLOYER_RATES = {
   LT: {
     name: 'Lithuania',
     flag: '🇱🇹',
-    // Base: 1.77% (varies 1.45-2.71% by contract type)
-    // + Guarantee Fund: 0.16%
-    // + Long-term Employment Fund: 0.16%
-    // Total: approximately 2.09%
-    socialTax: 0.0177,
-    guaranteeFund: 0.0016,
-    longTermFund: 0.0016,
-    total: 0.0209,
-    breakdown: '1.77% social + 0.16% guarantee + 0.16% LT fund',
+    // Permanent contract: 1.77% = 1.31% unemployment + 0.14% accident insurance (risk group I)
+    //   + 0.16% Guarantee Fund + 0.16% Long-term Employment Fund
+    // Fixed-term contract: 2.49% (unemployment insurance 2.03% instead of 1.31%)
+    // NB: 1.77% / 2.49% ALREADY include both funds - do not add them again
+    total: 0.0177,
+    breakdown: '1.77% Sodra contributions incl. Guarantee Fund and Long-term Employment Fund (permanent contract)',
+    totalFixedTerm: 0.0249,
+    breakdownFixedTerm: '2.49% Sodra contributions incl. Guarantee Fund and Long-term Employment Fund (fixed-term contract)',
   },
+};
+
+// Returns the employer rate and its description, taking the Lithuanian contract type into account
+const getRateConfig = (code, ltContractType) => {
+  const cfg = EMPLOYER_RATES[code];
+  if (code === 'LT' && ltContractType === 'fixed-term') {
+    return { ...cfg, total: cfg.totalFixedTerm, breakdown: cfg.breakdownFixedTerm };
+  }
+  return cfg;
 };
 
 export default function SalaryBudgetCalculator() {
@@ -46,13 +53,23 @@ export default function SalaryBudgetCalculator() {
   const [currentSalary, setCurrentSalary] = useState('100000');
   const [raisePercent, setRaisePercent] = useState('5');
   const [budgetEur, setBudgetEur] = useState('5000');
+  const [budgetPeriod, setBudgetPeriod] = useState('monthly'); // 'monthly' or 'annual'
+  const [ltContractType, setLtContractType] = useState('permanent');
 
-  const config = EMPLOYER_RATES[country];
+  const config = getRateConfig(country, ltContractType);
+
+  // Input validation - negative amounts are not allowed
+  const salaryInvalid = parseFloat(currentSalary) < 0;
+  const raiseInvalid = parseFloat(raisePercent) < 0;
+  const budgetInvalid = parseFloat(budgetEur) < 0;
 
   const calculations = useMemo(() => {
-    const salary = parseFloat(currentSalary) || 0;
-    const raise = parseFloat(raisePercent) || 0;
-    const budget = parseFloat(budgetEur) || 0;
+    // Negative values are treated as 0 (a warning is shown next to the field)
+    const salary = Math.max(0, parseFloat(currentSalary) || 0);
+    const raise = Math.max(0, parseFloat(raisePercent) || 0);
+    const budgetEntered = Math.max(0, parseFloat(budgetEur) || 0);
+    // All calculations run on monthly amounts - an annual budget is divided by 12
+    const budget = budgetPeriod === 'annual' ? budgetEntered / 12 : budgetEntered;
 
     const getCost = (sal) => sal * (1 + config.total);
 
@@ -64,14 +81,12 @@ export default function SalaryBudgetCalculator() {
     const salaryInc1 = newSalary1 - salary;
     const newCost1 = getCost(newSalary1);
     const costInc1 = newCost1 - currentCost;
-    const budgetImpact1 = currentCost > 0 ? (costInc1 / currentCost) * 100 : 0;
 
     // Mode 2: Budget € → Affordable Raise %
     const targetCost = currentCost + budget;
     const newSalary2 = targetCost / (1 + config.total);
     const salaryInc2 = newSalary2 - salary;
     const raisePercent2 = salary > 0 ? (salaryInc2 / salary) * 100 : 0;
-    const budgetPercent = currentCost > 0 ? (budget / currentCost) * 100 : 0;
 
     return {
       salary,
@@ -81,16 +96,15 @@ export default function SalaryBudgetCalculator() {
       salaryInc1,
       newCost1,
       costInc1,
-      budgetImpact1,
       // Mode 2 results
       targetCost,
       newSalary2,
       salaryInc2,
       raisePercent2,
-      budgetPercent,
       budget,
+      budgetEntered,
     };
-  }, [currentSalary, raisePercent, budgetEur, config]);
+  }, [currentSalary, raisePercent, budgetEur, budgetPeriod, config]);
 
   const formatCurrency = (value) => {
     return `€${value.toLocaleString('en-US', { 
@@ -150,6 +164,37 @@ export default function SalaryBudgetCalculator() {
               ))}
             </select>
           </div>
+
+          {/* Lithuania Contract Type Selector */}
+          {country === 'LT' && (
+            <div className="mb-6 p-4 bg-slate-50 rounded border border-slate-200">
+              <label className="block text-sm font-medium text-slate-700 mb-3">
+                Employment Contract Type
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  onClick={() => setLtContractType('permanent')}
+                  className={`px-4 py-2 rounded text-sm font-medium transition-all ${
+                    ltContractType === 'permanent'
+                      ? 'bg-red-600 text-white'
+                      : 'bg-white text-slate-700 border border-slate-300 hover:border-red-400'
+                  }`}
+                >
+                  Permanent (1.77%)
+                </button>
+                <button
+                  onClick={() => setLtContractType('fixed-term')}
+                  className={`px-4 py-2 rounded text-sm font-medium transition-all ${
+                    ltContractType === 'fixed-term'
+                      ? 'bg-red-600 text-white'
+                      : 'bg-white text-slate-700 border border-slate-300 hover:border-red-400'
+                  }`}
+                >
+                  Fixed-term (2.49%)
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Employer Tax Rate Info */}
           <div className="mb-6 bg-blue-50 rounded-lg p-4 border border-blue-200">
@@ -231,6 +276,11 @@ export default function SalaryBudgetCalculator() {
                     <p className="text-xs text-slate-500 mt-1">
                       Sum of all employee gross salaries
                     </p>
+                    {salaryInvalid && (
+                      <p className="text-xs text-red-600 mt-1">
+                        ⚠️ Amount cannot be negative - calculated as €0
+                      </p>
+                    )}
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-slate-700 mb-2">
@@ -245,6 +295,11 @@ export default function SalaryBudgetCalculator() {
                       min="0"
                       className="w-full px-4 py-2.5 border border-slate-300 rounded bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-red-500"
                     />
+                    {raiseInvalid && (
+                      <p className="text-xs text-red-600 mt-1">
+                        ⚠️ Raise cannot be negative - calculated as 0%
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -305,13 +360,13 @@ export default function SalaryBudgetCalculator() {
                 <div className="mt-4 grid grid-cols-2 gap-4">
                   <div className="bg-slate-50 rounded-lg p-4 border border-slate-200">
                     <div className="text-xs text-slate-600 mb-1 uppercase tracking-wider">
-                      Budget Impact
+                      Annual Budget Needed
                     </div>
                     <div className="text-2xl font-light text-red-600">
-                      {calculations.budgetImpact1.toFixed(2)}%
+                      {formatCurrency(calculations.costInc1 * 12)}
                     </div>
                     <div className="text-xs text-slate-500 mt-1">
-                      increase in total cost
+                      extra employer cost per year (salaries + taxes)
                     </div>
                   </div>
                   <div className="bg-slate-50 rounded-lg p-4 border border-slate-200">
@@ -351,30 +406,65 @@ export default function SalaryBudgetCalculator() {
                     <p className="text-xs text-slate-500 mt-1">
                       Sum of all employee gross salaries
                     </p>
+                    {salaryInvalid && (
+                      <p className="text-xs text-red-600 mt-1">
+                        ⚠️ Amount cannot be negative - calculated as €0
+                      </p>
+                    )}
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-slate-700 mb-2">
-                      Maximum Monthly Budget Increase (€)
+                      Maximum {budgetPeriod === 'annual' ? 'Annual' : 'Monthly'} Budget Increase (€)
                     </label>
-                    <input
-                      type="number"
-                      value={budgetEur}
-                      onChange={(e) => setBudgetEur(e.target.value)}
-                      placeholder="5000"
-                      min="0"
-                      className="w-full px-4 py-2.5 border border-slate-300 rounded bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-red-500"
-                    />
+                    <div className="flex gap-2">
+                      <input
+                        type="number"
+                        value={budgetEur}
+                        onChange={(e) => setBudgetEur(e.target.value)}
+                        placeholder="5000"
+                        min="0"
+                        className="w-full px-4 py-2.5 border border-slate-300 rounded bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-red-500"
+                      />
+                      <div className="flex flex-shrink-0">
+                        <button
+                          onClick={() => setBudgetPeriod('monthly')}
+                          className={`px-3 py-2 rounded-l text-sm font-medium transition-all ${
+                            budgetPeriod === 'monthly'
+                              ? 'bg-red-600 text-white'
+                              : 'bg-white text-slate-700 border border-slate-300 hover:border-red-400'
+                          }`}
+                        >
+                          Per month
+                        </button>
+                        <button
+                          onClick={() => setBudgetPeriod('annual')}
+                          className={`px-3 py-2 rounded-r text-sm font-medium transition-all ${
+                            budgetPeriod === 'annual'
+                              ? 'bg-red-600 text-white'
+                              : 'bg-white text-slate-700 border border-slate-300 hover:border-red-400'
+                          }`}
+                        >
+                          Per year
+                        </button>
+                      </div>
+                    </div>
                     <p className="text-xs text-slate-500 mt-1">
-                      Additional monthly budget available
+                      Additional total employer cost available (salaries + taxes)
+                      {budgetPeriod === 'annual' && ` = ${formatCurrency(calculations.budget)} per month`}
                     </p>
+                    {budgetInvalid && (
+                      <p className="text-xs text-red-600 mt-1">
+                        ⚠️ Budget cannot be negative - calculated as €0
+                      </p>
+                    )}
                   </div>
                 </div>
 
                 <div className="bg-slate-50 rounded-lg p-6 border border-slate-200 mb-4">
                   <div className="text-center">
                     <div className="text-sm text-slate-600 mb-2">
-                      With {formatCurrency(calculations.budget)} additional monthly budget 
-                      ({calculations.budgetPercent.toFixed(2)}% increase), you can afford:
+                      With {formatCurrency(calculations.budgetEntered)} additional{' '}
+                      {budgetPeriod === 'annual' ? 'annual' : 'monthly'} budget, you can afford:
                     </div>
                     <div className="text-5xl font-light text-red-600 mb-2">
                       {calculations.raisePercent2.toFixed(2)}%
@@ -446,7 +536,9 @@ export default function SalaryBudgetCalculator() {
               Employer Tax Rate Comparison (2026)
             </h3>
             <div className="grid grid-cols-3 gap-4">
-              {Object.entries(EMPLOYER_RATES).map(([code, cfg]) => (
+              {Object.keys(EMPLOYER_RATES).map((code) => {
+                const cfg = getRateConfig(code, ltContractType);
+                return (
                 <div 
                   key={code}
                   className={`p-3 rounded-lg border ${
@@ -467,7 +559,8 @@ export default function SalaryBudgetCalculator() {
                     {cfg.breakdown}
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
@@ -475,7 +568,8 @@ export default function SalaryBudgetCalculator() {
             <p className="text-xs text-slate-500 text-center">
               Employer costs include social taxes for {config.name} (2026 rates). 
               Estonia has the highest employer burden at 33.8%, 
-              while Lithuania has the lowest at ~2.09%.
+              while Lithuania has the lowest at 1.77% (2.49% for fixed-term contracts; 
+              rates apply to the lowest accident-risk group).
               For consultation on compensation planning, consult with a tax professional or contact us.
             </p>
           </div>
