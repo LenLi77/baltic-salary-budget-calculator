@@ -1,8 +1,8 @@
 import './globals.css'
 
 export const metadata = {
-  title: 'Baltic Salary Calculator 2026',
-  description: 'Calculate net/gross salary and employer costs for Estonia, Latvia, and Lithuania',
+  title: 'Baltic Salary Budget Calculator 2026',
+  description: 'Plan salary raise budgets and total employer costs for Estonia, Latvia, and Lithuania',
 }
 
 export default function RootLayout({ children }) {
